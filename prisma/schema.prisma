@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id                    String       @id @default(uuid())
+  employeeId            String       @unique
+  name                  String
+  email                 String       @unique
+  status                Status       @default(ACTIVE)
+  departmentId          String
+  department            Department   @relation(fields: [departmentId], references: [id])
+  attendances           Attendance[]
+  attendanceRequests    AttendanceRequest[]
+  refreshTokens         String[]     // hashed refresh tokens — one per active session (max 3)
+  notifications         UserNotification[]
+  lastLogin             DateTime?
+  // ── Profile fields (added for employee profile page) ──
+  designation           String?      // e.g. "Software Engineer"
+  joinedDate            DateTime?    // actual joining date (separate from createdAt)
+  // ── Biometric fields ──
+  fingerprintRegistered Boolean        @default(false)
+  location              BranchLocation @default(BANGALORE)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+}
+
+model Attendance {
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id])
+  date         DateTime         @db.Date
+  checkIn      DateTime?        @db.Timestamptz(3)
+  checkOut     DateTime?        @db.Timestamptz(3)
+  workingHours Float?
+  status       AttendanceStatus
+  isAutoClosed Boolean          @default(false) // true = checkout was auto-set at 7PM by cron, can be overwritten by admin upload
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([userId, date])
+  @@index([date])
+  @@index([userId])
+}
+
+// ── Alert System ──
+
+model Alert {
+  id         String        @id @default(uuid())
+  type       AlertType
+  category   AlertCategory
+  title      String
+  message    String
+  entityId   String?
+  entityType String?
+  isRead     Boolean       @default(false)
+  isResolved Boolean       @default(false)
+  resolvedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  @@index([isRead])
+  @@index([isResolved])
+  @@index([type])
+  @@index([entityId])
+}
+
+model AlertSetting {
+  id                        String  @id @default(uuid())
+  deptBelowThresholdEnabled Boolean @default(true)
+  employeeAbsentEnabled     Boolean @default(true)
+  newUserEnabled            Boolean @default(true)
+  monthlyReportEnabled      Boolean @default(true)
+}
+
+model ThresholdConfig {
+  id                     String @id @default(uuid())
+  minAttendanceRate      Int    @default(70)
+  consecutiveAbsenceDays Int    @default(3)
+  minDailyHours          Float  @default(9)
+  weeklyHoursTarget      Float  @default(45)
+}
+
+model PageAccess {
+  id        String          @id @default(uuid())
+  page      BlockablePage
+  scope     AccessScope
+  scopeId   String?         // null = global, deptId or userId otherwise
+  isBlocked Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([page, scope, scopeId])
+  @@index([scope])
+  @@index([scopeId])
+}
+
+// Tracks the last time admin uploaded an attendance file
+model ImportLog {
+  id         String   @id @default(uuid())
+  uploadedAt DateTime @default(now())
+  importedBy String   @default("admin")
+  totalRows  Int
+  imported   Int
+}
+
+model AttendanceRequest {
+  id        String                  @id @default(uuid())
+  userId    String
+  user      User                    @relation(fields: [userId], references: [id])
+  date      DateTime                @db.Date
+  reason    String
+  status    AttendanceRequestStatus @default(PENDING)
+  adminNote String?
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+
+  @@unique([userId, date])
+  @@index([status])
+  @@index([userId])
+}
+
+model UserNotification {
+  id         String           @id @default(uuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id])
+  type       NotificationType
+  title      String
+  message    String
+  isRead     Boolean          @default(false)
+  meta       Json?
+  dedupeKey  String
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([userId, dedupeKey])
+  @@index([userId])
+  @@index([isRead])
+}
+
+// ── Enums ──
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum BranchLocation {
+  BANGALORE
+  TRIVANDRUM
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+enum AlertType {
+  CRITICAL
+  WARNING
+  INFO
+}
+
+enum BlockablePage {
+  DAILY_ATTENDANCE
+  MONTHLY_REPORT
+  ANALYTICS
+  PROFILE
+}
+
+enum AccessScope {
+  GLOBAL
+  DEPARTMENT
+  EMPLOYEE
+}
+
+enum AttendanceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AlertCategory {
+  DEPARTMENT
+  EMPLOYEE
+  SYSTEM
+}
+
+enum NotificationType {
+  REQUEST_APPROVED
+  REQUEST_REJECTED
+  WEEKLY_HOURS_WARNING
+  MONTHLY_HOURS_DEFICIT
+  ABSENT_WITHOUT_REASON
+  PAGE_ACCESS_BLOCKED
+}
